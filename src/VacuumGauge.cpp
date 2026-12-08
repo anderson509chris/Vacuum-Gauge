@@ -183,13 +183,14 @@ static AppState appState = STATE_PORTAL;
 // ---------------------------------------------------------------------------
 
 #ifdef BOARD_WAVESHARE_AMOLED
-  // CO5300 — QSPI, portrait-native; canvas rotation=1 gives landscape 456x280.
+  // CO5300 — QSPI, portrait-native; canvas rotation=3 gives landscape 456x280
+  // (rotation=1 is the same landscape, flipped 180°).
   static Arduino_DataBus *bus =
       new Arduino_ESP32QSPI(kQSPI_CS, kQSPI_SCLK, kQSPI_SDIO0,
                             kQSPI_SDIO1, kQSPI_SDIO2, kQSPI_SDIO3);
   static Arduino_GFX    *display = new Arduino_CO5300(
       bus, kQSPI_RST, 0, 280, 456, 20, 0, 180, 24);
-  static Arduino_Canvas *canvas  = new Arduino_Canvas(280, 456, display, 0, 0, 1);
+  static Arduino_Canvas *canvas  = new Arduino_Canvas(280, 456, display, 0, 0, 3);
   static TwoWire         touchWire = TwoWire(1);
 #elif defined(BOARD_WAVESHARE_LCD2)
   // ST7789T3 — SPI, IPS; rotation=1 gives landscape 320x240 in hardware.
@@ -545,8 +546,16 @@ static bool readTouchPoint(int &lx, int &ly)
     int rawX = ((buf[1] & 0x0F) << 8) | buf[2];
     int rawY = ((buf[3] & 0x0F) << 8) | buf[4];
 
+#ifdef BOARD_WAVESHARE_AMOLED
+    // Canvas rotation=3 (270° CW): logical_x = (nativePanelHeight - 1) - raw_y,
+    //   logical_y = raw_x.
+    (void)nativeW;
+    lx = (456 - 1) - rawY;
+    ly = rawX;
+#else
     lx = rawY;
     ly = (nativeW - 1) - rawX;
+#endif
     return true;
 }
 
@@ -1484,7 +1493,9 @@ void setup()
 {
     delay(100);
     Serial.begin(115200);
-    Serial.setDebugOutput(true);
+    // No ESP log output on USB serial — it shares the line with the MIPS
+    // command stream and corrupts responses (breaks MIPS Find).
+    Serial.setDebugOutput(false);
 
     dataMutex = xSemaphoreCreateMutex();
     wireMutex = xSemaphoreCreateMutex();
